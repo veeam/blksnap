@@ -453,6 +453,7 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 			   struct blksnap_sectors range)
 {
 	struct diff_storage_range *rg;
+	sector_t capacity;
 
 	rg = ms_kzalloc(sizeof(struct diff_storage_range), GFP_KERNEL);
 	if (!rg)
@@ -465,8 +466,20 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 
 	spin_lock(&diff_storage->ranges_lock);
 	list_add_tail(&rg->link, &diff_storage->free_ranges_list);
-	diff_storage->capacity += range.count;
 	spin_unlock(&diff_storage->ranges_lock);
+
+	spin_lock(&diff_storage->lock);
+	diff_storage->capacity += range.count;
+
+	capacity = min(diff_storage->capacity, diff_storage->limit);
+	if (diff_storage->requested < capacity)
+		diff_storage->requested = capacity;
+
+	if (atomic_read(&diff_storage->low_space_flag)) {
+		atomic_set(&diff_storage->low_space_flag, 0);
+		pr_debug("Skip low_space_flag\n");
+	}
+	spin_unlock(&diff_storage->lock);
 	return 0;
 }
 

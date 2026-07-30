@@ -32,7 +32,9 @@ struct blksnap_sectors;
  * @filled:
  *	The number of sectors already filled in.
  * @requested:
- *	The number of sectors already requested from user space.
+ *	The number of sectors already requested from user space. It cannot be
+ *	less than the space that the user space has already provided, and it
+ *	cannot exceed &limit.
  * @low_space_flag:
  *	The flag is set if the number of free regions available in the
  *	difference storage is less than the allowed minimum.
