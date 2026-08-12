@@ -45,6 +45,12 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC  BLKSNAP_MODIFICATION)
 
 target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
 
+# PUBLIC: boost/filesystem.hpp is used by Session.cpp, and the installed headers of this library
+# (SnapshotId.h, Cbt.h, Tracker.h) include uuid/uuid.h and call uuid_parse()/uuid_unparse().
+# Without this the compilation only works while boost and libuuid happen to be installed in the
+# default compiler search paths.
+target_link_libraries(${PROJECT_NAME} PUBLIC Boost::filesystem ${LIBUUID_LIBRARY})
+
 install(TARGETS ${PROJECT_NAME} DESTINATION /usr/lib)
 
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../include/blksnap

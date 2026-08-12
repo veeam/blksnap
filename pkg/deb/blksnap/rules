@@ -11,6 +11,12 @@ DEB_CMAKE_EXTRA_FLAGS = \
 	-DCMAKE_INSTALL_PREFIX=/usr \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo
 
+# Exported by pkg/deb/build-blksnap.sh when the dependencies come from conan packages instead
+# of the system, see conan/get-conan-packages.sh.
+ifneq ($(BLKSNAP_DEPS_DIR),)
+DEB_CMAKE_EXTRA_FLAGS += -DBLKSNAP_DEPS_DIR=$(BLKSNAP_DEPS_DIR)
+endif
+
 %:
 	dh $@
 

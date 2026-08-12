@@ -12,6 +12,21 @@ cd "../../"
 ROOT_DIR=$(pwd)
 BUILD_DIR=${ROOT_DIR}"/build/pkg"
 
+# Build dependencies (boost, libuuid) are taken from the conan prefix deployed by
+# conan/get-conan-packages.sh, if it is there, and from the system otherwise.
+# The sources are built in ${BUILD_DIR}, so the prefix is passed on as an absolute path
+# instead of being copied along with them.
+if [ -z "${BLKSNAP_DEPS_DIR}" ] && [ -d "${ROOT_DIR}/deps/val-linux-x86_64" ]
+then
+	BLKSNAP_DEPS_DIR=${ROOT_DIR}"/deps/val-linux-x86_64"
+fi
+if [ -n "${BLKSNAP_DEPS_DIR}" ]
+then
+	BLKSNAP_DEPS_DIR=$(cd "${BLKSNAP_DEPS_DIR}" && pwd)
+	echo "Using dependencies from ${BLKSNAP_DEPS_DIR}"
+fi
+export BLKSNAP_DEPS_DIR
+
 # recreate build directory
 rm -rf ${BUILD_DIR}
 mkdir -p ${BUILD_DIR}

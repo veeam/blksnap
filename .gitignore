@@ -11,6 +11,7 @@ Makefile
 obj-*-linux-gnu
 debian/
 /build/
+/deps/
 /lib/blksnap/bin/
 /tools/blksnap/bin/
 /tests/cpp/bin/

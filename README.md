@@ -133,6 +133,22 @@ Uninstall (if needed)
 sudo make uninstall
 ```
 
+### How to build with dependencies from conan packages
+The VAL build container provides no boost and no libuuid: they are taken from the conan packages
+shared with the VAL build. Instead of installing the packages listed above, deploy them into
+`deps/val-linux-x86_64` (requires access to the Veeam Artifactory; conan is installed into a
+repository local virtual environment, so it is not needed on the host).
+``` bash
+./conan/get-conan-packages.sh
+```
+The prefix is then found automatically by `cmake .` and by the scripts in `pkg/deb`. To use a prefix
+from elsewhere, pass `BLKSNAP_DEPS_DIR` instead:
+``` bash
+cmake -DBLKSNAP_DEPS_DIR=<path> .
+BLKSNAP_DEPS_DIR=<path> ./build-blksnap.sh ${VERSION}
+```
+Without such a prefix, boost, libuuid and openssl are taken from the system as before.
+
 ### How to create dev, tools and tests deb packages
 ``` bash
 sudo apt install g++ cmake uuid-dev libboost-program-options-dev libboost-filesystem-dev libssl-dev debhelper
