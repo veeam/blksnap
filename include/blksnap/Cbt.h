@@ -21,6 +21,7 @@
  * The hi-level abstraction for the blksnap kernel module.
  * Allows to receive data from CBT.
  */
+#include <cstdint>
 #include <memory>
 #include <uuid/uuid.h>
 #include <vector>

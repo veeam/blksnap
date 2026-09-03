@@ -28,6 +28,7 @@
 #include <iostream>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
+#include <list>
 #include <mutex>
 #include <stdio.h>
 #include <stdlib.h>

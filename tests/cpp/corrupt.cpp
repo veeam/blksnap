@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 #include <algorithm>
+#include <list>
 #include <thread>
 #include <blksnap/Cbt.h>
 #include <blksnap/Service.h>
