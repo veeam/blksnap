@@ -149,3 +149,6 @@ ccflags-y += $(shell test -f $(srctree)/include/linux/blkdev.h &&		\
 ccflags-y += $(shell test -f $(srctree)/include/linux/fs.h  &&		\
 	grep -qw "kiocb_start_write" $(srctree)/include/linux/fs.h &&		\
 		echo -D HAVE_KIOCB_START_WRITE)
+ccflags-y += $(shell test -f $(srctree)/include/linux/fs_struct.h &&		\
+	grep -qw "scoped_with_init_fs" $(srctree)/include/linux/fs_struct.h &&	\
+		echo -D HAVE_SCOPED_WITH_INIT_FS)

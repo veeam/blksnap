@@ -12,6 +12,12 @@
 
 #ifdef BLKSNAP_FILELOG
 
+#ifdef HAVE_SCOPED_WITH_INIT_FS
+#include <linux/fs_struct.h>
+#else
+#define scoped_with_init_fs()
+#endif
+
 struct log_request_header {
 	struct timespec64 time;
 	pid_t pid;
@@ -45,17 +51,22 @@ static DECLARE_WAIT_QUEUE_HEAD(log_request_event_add);
 static struct task_struct* log_task = NULL;
 static atomic_t log_missed_counter = {0};
 
+static bool log_pool_ready = false;
+
 void log_init(void)
 {
 	size_t inx;
 
-	INIT_LIST_HEAD(&log_free_requests);
+	if (log_pool_ready)
+		return;
+
 	for (inx=0; inx < LOG_REQUEST_POOL_SIZE; inx++) {
 		struct log_request *rq = &log_requests_pool[inx];
 
 		INIT_LIST_HEAD(&rq->link);
 		list_add_tail(&rq->link, &log_free_requests);
 	}
+	log_pool_ready = true;
 }
 
 static inline void done_task(void)
@@ -77,14 +88,6 @@ static inline void done_filepath(void)
 
 	kfree(log_filepath);
 	log_filepath = NULL;
-}
-
-void log_done(void)
-{
-	log_level = -1;
-
-	done_task();
-	done_filepath();
 }
 
 static inline struct log_request *log_request_new(void)
@@ -134,6 +137,21 @@ static inline struct log_request *log_request_get(void)
 	spin_unlock(&log_active_requests_lock);
 
 	return rq;
+}
+
+void log_done(void)
+{
+	struct log_request *rq;
+
+	log_level = -1;
+	done_task();
+
+	while ((rq = log_request_get()))
+		log_request_free(rq);
+
+	atomic_set(&log_missed_counter, 0);
+
+	done_filepath();
 }
 
 static inline bool log_request_is_ready(void)
@@ -221,7 +239,9 @@ static inline struct file* log_reopen(struct file* filp)
 
 	filp = filp_open(log_filepath, O_WRONLY | O_APPEND | O_CREAT, 0644);
 	if (IS_ERR(filp)) {
-		printk(KERN_ERR pr_fmt("Failed to open file %s\n"), log_filepath);
+		printk(KERN_ERR pr_fmt("Failed to open file %s, error=%d\n"),
+			log_filepath, (int)PTR_ERR(filp));
+		log_level = -1;
 		done_filepath();
 		return NULL;
 	}
@@ -245,37 +265,41 @@ static int log_processor(void *data)
 	struct file* filp = NULL;
 	int missed;
 
-	while (!kthread_should_stop()) {
-		missed = atomic_read(&log_missed_counter);
-		if (missed) {
-			atomic_sub(missed, &log_missed_counter);
 
-			filp = log_reopen(filp);
-			log_printk_direct(filp, LOGLEVEL_INFO,
-				"Missed %d messages\n", missed);
+	// Since kernel 7.3 a kernel thread has its own empty root filesystem.
+	scoped_with_init_fs()
+	{
+		while (!kthread_should_stop()) {
+			missed = atomic_read(&log_missed_counter);
+			if (missed) {
+				atomic_sub(missed, &log_missed_counter);
+
+				filp = log_reopen(filp);
+				log_printk_direct(filp, LOGLEVEL_INFO,
+					"Missed %d messages\n", missed);
+			}
+
+			rq = log_request_get();
+			if (rq) {
+				filp = log_reopen(filp);
+				log_request_write(filp, rq);
+				log_request_free(rq);
+			} else {
+				if (!log_waiting())
+					filp = log_close(filp);
+			}
 		}
 
-		rq = log_request_get();
-		if (rq) {
-			filp = log_reopen(filp);
+		filp = log_reopen(filp);
+		while ((rq = log_request_get())) {
 			log_request_write(filp, rq);
 			log_request_free(rq);
-			if (!filp)
-				break;
-		} else
-			if (!log_waiting())
-				filp = log_close(filp);
-	}
+		}
 
-	filp = log_reopen(filp);
-	while ((rq = log_request_get())) {
-		log_request_write(filp, rq);
-		log_request_free(rq);
+		log_printk_direct(filp, LOGLEVEL_INFO,
+			"Stop log for module %s\n\n", BLKSNAP_CTL);
+		filp = log_close(filp);
 	}
-
-	log_printk_direct(filp, LOGLEVEL_INFO, "Stop log for module %s\n\n",
-		BLKSNAP_CTL);
-	filp = log_close(filp);
 
 	return ret;
 }
@@ -327,15 +351,16 @@ int log_restart(int level, char *filepath, int tz_minuteswest, const char *threa
 	}
 
 	ret = kernel_write(filp, "\n", 1, &filp->f_pos);
-	filp_close(filp, NULL);
 	if (ret < 0) {
 		printk(KERN_ERR pr_fmt("Cannot write file %s\n"), filepath);
+		filp_close(filp, NULL);
 		goto fail;
 	}
 
 	task = kthread_create(log_processor, NULL, thread_name);
 	if (IS_ERR(task)) {
 		ret = PTR_ERR(task);
+		filp_close(filp, NULL);
 		goto fail;
 	}
 
@@ -347,6 +372,7 @@ int log_restart(int level, char *filepath, int tz_minuteswest, const char *threa
 	log_printk_direct(filp, LOGLEVEL_INFO,
 		"Start log for module %s version %s loglevel %d\n",
 		BLKSNAP_CTL, VERSION_STR, log_level);
+	filp_close(filp, NULL);
 
 	wake_up_process(log_task);
 
