@@ -15,7 +15,7 @@ if [ -z $2 ]
 then
 	DIFF_STORAGE_DIR=${HOME}
 else
-	DIFF_STORAGE_DIR=$1
+	DIFF_STORAGE_DIR=$2
 fi
 echo "Diff storage directory ${DIFF_STORAGE_DIR}"
 

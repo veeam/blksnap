@@ -39,6 +39,20 @@ loop_device_detach()
 	losetup -d ${DEVICE}
 }
 
+zram_device_attach()
+{
+	local INX=$(cat /sys/class/zram-control/hot_add)
+
+	echo "/dev/zram${INX}"
+}
+
+zram_device_detach()
+{
+	local DEVICE=$1
+
+	echo ${DEVICE#/dev/zram} > /sys/class/zram-control/hot_remove
+}
+
 generate_file_magic()
 {
 	local FILE=$1
@@ -150,5 +164,5 @@ block_size_mnt()
 	local DIR=$1
 	local DEVICE=$(findmnt -n -o SOURCE -T ${DIR})
 
-	lsblk -n -o PHY-SEC ${DEVICE}
+	lsblk -n -o LOG-SEC ${DEVICE}
 }

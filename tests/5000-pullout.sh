@@ -33,10 +33,10 @@ rm -rf ${MPDIR}
 mkdir -p ${MPDIR}
 
 ALG="lzo"
-modprobe zram num_devices=2 && sleep 1
+modprobe zram && sleep 1
 
 # create first device
-DEVICE_1="/dev/zram0"
+DEVICE_1=$(zram_device_attach)
 zramctl --size 128M --algorithm ${ALG} ${DEVICE_1}
 mkfs.ext4 ${DEVICE_1}
 echo "new device ${DEVICE_1}"
@@ -46,7 +46,7 @@ mkdir -p ${MOUNTPOINT_1}
 mount ${DEVICE_1} ${MOUNTPOINT_1}
 
 # create second device
-DEVICE_2="/dev/zram1"
+DEVICE_2=$(zram_device_attach)
 zramctl --size 128M --algorithm ${ALG} ${DEVICE_2}
 mkfs.ext4 ${DEVICE_2}
 echo "new device ${DEVICE_2}"
@@ -114,7 +114,8 @@ check_files ${MOUNTPOINT_1}
 echo "Destroy devices"
 umount ${MOUNTPOINT_2}
 umount ${MOUNTPOINT_1}
-modprobe -r zram
+zram_device_detach ${DEVICE_2}
+zram_device_detach ${DEVICE_1}
 
 blksnap_unload
 
