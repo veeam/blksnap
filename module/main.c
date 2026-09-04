@@ -115,18 +115,18 @@ static unsigned int chunk_maximum_in_queue = 256;
 static unsigned int diff_storage_minimum = 2097152;
 
 /*
- * The limit on the allowable amount of data for a DISCARD operation.
+ * The limit on the allowable amount of data for a data zeroing operation
+ * (REQ_OP_DISCARD, REQ_OP_SECURE_ERASE or REQ_OP_WRITE_ZEROES).
  *
- * A single bio with the REQ_OP_DISCARD operation may request to zero a very
- * large amount of data. Since bio processing is performed asynchronously, while
- * a snapshot is held this amount of data has to be copied to the difference
- * storage. This requires allocating a buffer in RAM for all the copy bios. As a
- * result, there may be not enough RAM, which can lead to a system crash. This
- * limit sets the allowable number of sectors for which the DISCARD operation
- * is processed and the COW algorithm is performed. If a bio with the
- * REQ_OP_DISCARD operation requests to zero more sectors than the specified
- * limit, the snapshot is marked as corrupted.
- * 0 - always mark the snapshot as corrupted if a DISCARD operation with a
+ * A single bio with such an operation may request to zero a very large amount
+ * of data. Since bio processing is performed asynchronously, while a snapshot
+ * is held this amount of data has to be copied to the difference storage. This
+ * requires allocating a buffer in RAM for all the copy bios. As a result, there
+ * may be not enough RAM, which can lead to a system crash. This limit sets the
+ * allowable number of sectors for which the operation is processed and the COW
+ * algorithm is performed. If a bio requests to zero more sectors than the
+ * specified limit, the snapshot is marked as corrupted.
+ * 0 - always mark the snapshot as corrupted if a data zeroing operation with a
  *     non-zero number of sectors is encountered.
  * 0xFFFFFFFF - sets the limit to 4294967295 sectors, which corresponds to about
  *     2 TiB.

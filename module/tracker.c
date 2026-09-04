@@ -44,6 +44,19 @@ static void tracker_free(struct tracker *tracker)
 #endif
 	ms_kfree(tracker);
 }
+
+static inline bool bio_is_zeroing(struct bio *bio)
+{
+	switch (bio_op(bio)) {
+	case REQ_OP_DISCARD:
+	case REQ_OP_SECURE_ERASE:
+	case REQ_OP_WRITE_ZEROES:
+		return true;
+	default:
+		return false;
+	}
+}
+
 #ifdef BLKSNAP_STANDALONE
 static bool tracker_submit_bio(struct bio *bio, struct blkfilter *flt)
 #else
@@ -96,9 +109,10 @@ static bool tracker_submit_bio(struct bio *bio)
 	if (bio_op(bio) == REQ_OP_READ)
 		return false;
 
-	if (bio_op(bio) == REQ_OP_DISCARD && count > get_discard_fail_limit()) {
-		pr_err("Try to discard %lld bytes\n", count << SECTOR_SHIFT);
-		pr_err("Operation 'Discard' cannot be processed\n");
+	if (bio_is_zeroing(bio) && count > get_discard_fail_limit()) {
+		pr_err("Try to zero %lld bytes\n", count << SECTOR_SHIFT);
+		pr_err("Data zeroing operation %d cannot be processed\n",
+		       bio_op(bio));
 		diff_area_set_corrupted(tracker->diff_area, -EPERM);
 		return false;
 	}
