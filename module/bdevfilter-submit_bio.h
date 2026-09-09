@@ -8,7 +8,11 @@ static bool bdev_filters_apply(struct bio *bio);
 /**
  * submit_bio_noacct_notrace() - Execute submit_bio_noacct() without handling.
  */
+#ifdef __clang__
+notrace __attribute__((disable_tail_calls))
+#else
 notrace __attribute__((optimize("no-optimize-sibling-calls")))
+#endif
 #if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
 blk_qc_t submit_bio_noacct_notrace(struct bio *bio)
 #elif defined(HAVE_VOID_SUBMIT_BIO_NOACCT)
@@ -18,9 +22,16 @@ void submit_bio_noacct_notrace(struct bio *bio)
 #endif
 {
 #if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
-	return submit_bio_noacct(bio);
+	blk_qc_t ret;
+#endif
+
+#if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
+	ret = submit_bio_noacct(bio);
+	barrier();
+	return ret;
 #elif defined(HAVE_VOID_SUBMIT_BIO_NOACCT)
 	submit_bio_noacct(bio);
+	barrier();
 #endif
 }
 EXPORT_SYMBOL_GPL(submit_bio_noacct_notrace);
@@ -28,13 +39,21 @@ EXPORT_SYMBOL_GPL(submit_bio_noacct_notrace);
 /*
  * ftrace for submit_bio_noacct()
  */
+#ifdef __clang__
+static notrace __attribute__((disable_tail_calls))
+#else
 static notrace __attribute__((optimize("no-optimize-sibling-calls")))
+#endif
 #if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
 blk_qc_t submit_bio_noacct_handler(struct bio *bio)
 #elif defined(HAVE_VOID_SUBMIT_BIO_NOACCT)
 void submit_bio_noacct_handler(struct bio *bio)
 #endif
 {
+#if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
+	blk_qc_t ret;
+#endif
+
 	if (bdev_filters_apply(bio)) {
 #if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
 		return BLK_QC_T_NONE;
@@ -44,9 +63,12 @@ void submit_bio_noacct_handler(struct bio *bio)
 	}
 
 #if defined(HAVE_QC_SUBMIT_BIO_NOACCT)
-	return submit_bio_noacct(bio);
+	ret = submit_bio_noacct(bio);
+	barrier();
+	return ret;
 #elif defined(HAVE_VOID_SUBMIT_BIO_NOACCT)
 	submit_bio_noacct(bio);
+	barrier();
 #endif
 }
 

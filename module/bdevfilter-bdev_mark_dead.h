@@ -9,7 +9,11 @@ static unsigned long addr_bdev_mark_dead;
 /*
  * ftrace for bdev_mark_dead()
  */
+#ifdef __clang__
+static notrace __attribute__((disable_tail_calls))
+#else
 static notrace __attribute__((optimize("no-optimize-sibling-calls")))
+#endif
 void bdev_mark_dead_handler(struct block_device *bdev, bool surprise)
 {
 	pr_debug("Mark device '%d:%d' dead\n",
@@ -20,6 +24,8 @@ void bdev_mark_dead_handler(struct block_device *bdev, bool surprise)
 	 * On some systems, this function may not be exported.
 	 */
 	((void (*)(struct block_device *bdev, bool surprise))addr_bdev_mark_dead)(bdev, surprise);
+
+	barrier();
 }
 
 static notrace void ftrace_handler_bdev_mark_dead(

@@ -38,12 +38,17 @@ static inline void __blkfilter_detach_disk(struct gendisk *disk)
 /*
  * ftrace for the del_gendisk()
  */
+#ifdef __clang__
+static notrace __attribute__((disable_tail_calls))
+#else
 static notrace __attribute__((optimize("no-optimize-sibling-calls")))
+#endif
 void del_gendisk_handler(struct gendisk *disk)
 {
 	pr_debug("Mark disk '%s' dead\n", disk->disk_name);
 	__blkfilter_detach_disk(disk);
 	del_gendisk(disk);
+	barrier();
 }
 
 static notrace void ftrace_handler_del_gendisk(
