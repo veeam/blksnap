@@ -174,6 +174,7 @@ struct diff_storage *diff_storage_new(void)
 	xa_init(&diff_storage->diff_storage_bdev_map);
 	spin_lock_init(&diff_storage->ranges_lock);
 	INIT_LIST_HEAD(&diff_storage->free_ranges_list);
+	INIT_LIST_HEAD(&diff_storage->storage_ranges_list);
 #endif
 	return diff_storage;
 }
@@ -198,6 +199,14 @@ void diff_storage_free(struct kref *kref)
 		struct diff_storage_range *rg = NULL;
 
 		rg = list_first_entry(&diff_storage->free_ranges_list,
+				      struct diff_storage_range, link);
+		list_del(&rg->link);
+		ms_kfree(rg);
+	}
+	while (!list_empty(&diff_storage->storage_ranges_list)) {
+		struct diff_storage_range *rg = NULL;
+
+		rg = list_first_entry(&diff_storage->storage_ranges_list,
 				      struct diff_storage_range, link);
 		list_del(&rg->link);
 		ms_kfree(rg);
@@ -453,19 +462,32 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 			   struct blksnap_sectors range)
 {
 	struct diff_storage_range *rg;
+	struct diff_storage_range *storage_rg;
 	sector_t capacity;
 
 	rg = ms_kzalloc(sizeof(struct diff_storage_range), GFP_KERNEL);
 	if (!rg)
 		return -ENOMEM;
 
+	storage_rg = ms_kzalloc(sizeof(struct diff_storage_range), GFP_KERNEL);
+	if (!storage_rg) {
+		ms_kfree(rg);
+		return -ENOMEM;
+	}
+
 	INIT_LIST_HEAD(&rg->link);
 	rg->dev_id = dev_id;
 	rg->ofs = range.offset;
 	rg->cnt = range.count;
 
+	INIT_LIST_HEAD(&storage_rg->link);
+	storage_rg->dev_id = dev_id;
+	storage_rg->ofs = range.offset;
+	storage_rg->cnt = range.count;
+
 	spin_lock(&diff_storage->ranges_lock);
 	list_add_tail(&rg->link, &diff_storage->free_ranges_list);
+	list_add_tail(&storage_rg->link, &diff_storage->storage_ranges_list);
 	spin_unlock(&diff_storage->ranges_lock);
 
 	spin_lock(&diff_storage->lock);
@@ -519,6 +541,28 @@ int diff_storage_get_range(struct diff_storage *diff_storage, sector_t count,
 
 	*pbdev = bdev_by_holder(diff_storage_bdev);
 	return 0;
+}
+
+bool diff_storage_is_used(struct diff_storage *diff_storage, dev_t dev_id,
+			  sector_t sector, sector_t count)
+{
+	bool ret = false;
+	struct diff_storage_range *rg;
+
+	spin_lock(&diff_storage->ranges_lock);
+	list_for_each_entry(rg, &diff_storage->storage_ranges_list, link) {
+		if (rg->dev_id != dev_id)
+			continue;
+
+		if ((sector < (rg->ofs + rg->cnt)) &&
+		    ((sector + count) > rg->ofs)) {
+			ret = true;
+			break;
+		}
+	}
+	spin_unlock(&diff_storage->ranges_lock);
+
+	return ret;
 }
 
 #endif

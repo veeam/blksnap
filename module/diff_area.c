@@ -645,6 +645,23 @@ bool diff_area_submit_chunk(struct diff_area *diff_area, struct bio *bio)
 	 */
 	if (!chunk) {
 		if (!op_is_write(bio_op(bio))) {
+#ifdef BLKSNAP_MODIFICATION
+			sector_t limit = diff_area_chunk_sectors(diff_area) -
+				diff_area_chunk_offset(diff_area,
+						       bio->bi_iter.bi_sector);
+
+			if (unlikely(diff_storage_is_used(
+					diff_area->diff_storage,
+					diff_area->orig_bdev->bd_dev,
+					bio->bi_iter.bi_sector,
+					min_t(sector_t, bio_sectors(bio),
+					      limit)))) {
+				pr_err("Sector %llu is occupied by the difference storage\n",
+				       bio->bi_iter.bi_sector);
+				diff_area_set_corrupted(diff_area, -EIO);
+				return false;
+			}
+#endif
 			/*
 			 * To read, we simply redirect the bio to the original
 			 * block device.
