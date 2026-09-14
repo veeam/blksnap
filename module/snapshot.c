@@ -558,7 +558,9 @@ int snapshot_append_storage(const uuid_t *id, const char *devpath, size_t count,
 			break;
 		}
 
-		ret = diff_storage_add_range(snapshot->diff_storage, bdev->bd_dev, range);
+		ret = diff_storage_add_range(snapshot->diff_storage,
+					     bdev->bd_dev, range,
+					     snapshot->is_taken);
 		if (ret) {
 			pr_err("Failed to add a range\n");
 			break;

@@ -84,7 +84,7 @@ struct diff_storage {
 	struct xarray diff_storage_bdev_map;
 	spinlock_t ranges_lock;
 	struct list_head free_ranges_list;
-	struct list_head storage_ranges_list;
+	struct list_head occupied_ranges_list;
 #endif
 };
 
@@ -115,11 +115,12 @@ int diff_storage_add_bdev(struct diff_storage *diff_storage,
 			  bdev_holder_t *bdev_holder);
 
 int diff_storage_add_range(struct diff_storage *diff_storage,
-			      dev_t dev_id,
-			      struct blksnap_sectors range);
+			   dev_t dev_id,
+			   struct blksnap_sectors range,
+			   bool is_taken);
 int diff_storage_get_range(struct diff_storage *diff_storage, sector_t count,
 			   struct block_device **pbdev, sector_t *poffset);
-bool diff_storage_is_used(struct diff_storage *diff_storage, dev_t dev_id,
+bool diff_storage_is_occupied(struct diff_storage *diff_storage, dev_t dev_id,
 			  sector_t sector, sector_t count);
 #endif
 

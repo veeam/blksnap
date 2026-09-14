@@ -174,7 +174,7 @@ struct diff_storage *diff_storage_new(void)
 	xa_init(&diff_storage->diff_storage_bdev_map);
 	spin_lock_init(&diff_storage->ranges_lock);
 	INIT_LIST_HEAD(&diff_storage->free_ranges_list);
-	INIT_LIST_HEAD(&diff_storage->storage_ranges_list);
+	INIT_LIST_HEAD(&diff_storage->occupied_ranges_list);
 #endif
 	return diff_storage;
 }
@@ -203,10 +203,10 @@ void diff_storage_free(struct kref *kref)
 		list_del(&rg->link);
 		ms_kfree(rg);
 	}
-	while (!list_empty(&diff_storage->storage_ranges_list)) {
+	while (!list_empty(&diff_storage->occupied_ranges_list)) {
 		struct diff_storage_range *rg = NULL;
 
-		rg = list_first_entry(&diff_storage->storage_ranges_list,
+		rg = list_first_entry(&diff_storage->occupied_ranges_list,
 				      struct diff_storage_range, link);
 		list_del(&rg->link);
 		ms_kfree(rg);
@@ -459,20 +459,30 @@ int diff_storage_add_bdev(struct diff_storage *diff_storage,
 
 int diff_storage_add_range(struct diff_storage *diff_storage,
 			   dev_t dev_id,
-			   struct blksnap_sectors range)
+			   struct blksnap_sectors range,
+			   bool is_taken)
 {
 	struct diff_storage_range *rg;
-	struct diff_storage_range *storage_rg;
+	struct diff_storage_range *occupied_rg = NULL;
 	sector_t capacity;
 
 	rg = ms_kzalloc(sizeof(struct diff_storage_range), GFP_KERNEL);
 	if (!rg)
 		return -ENOMEM;
 
-	storage_rg = ms_kzalloc(sizeof(struct diff_storage_range), GFP_KERNEL);
-	if (!storage_rg) {
-		ms_kfree(rg);
-		return -ENOMEM;
+
+	if (is_taken) {
+		occupied_rg = ms_kzalloc(sizeof(struct diff_storage_range),
+					GFP_KERNEL);
+		if (!occupied_rg) {
+			ms_kfree(rg);
+			return -ENOMEM;
+		}
+
+		INIT_LIST_HEAD(&occupied_rg->link);
+		occupied_rg->dev_id = dev_id;
+		occupied_rg->ofs = range.offset;
+		occupied_rg->cnt = range.count;
 	}
 
 	INIT_LIST_HEAD(&rg->link);
@@ -480,14 +490,11 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 	rg->ofs = range.offset;
 	rg->cnt = range.count;
 
-	INIT_LIST_HEAD(&storage_rg->link);
-	storage_rg->dev_id = dev_id;
-	storage_rg->ofs = range.offset;
-	storage_rg->cnt = range.count;
-
 	spin_lock(&diff_storage->ranges_lock);
 	list_add_tail(&rg->link, &diff_storage->free_ranges_list);
-	list_add_tail(&storage_rg->link, &diff_storage->storage_ranges_list);
+	if (is_taken)
+		list_add_tail(&occupied_rg->link,
+			      &diff_storage->occupied_ranges_list);
 	spin_unlock(&diff_storage->ranges_lock);
 
 	spin_lock(&diff_storage->lock);
@@ -543,14 +550,14 @@ int diff_storage_get_range(struct diff_storage *diff_storage, sector_t count,
 	return 0;
 }
 
-bool diff_storage_is_used(struct diff_storage *diff_storage, dev_t dev_id,
+bool diff_storage_is_occupied(struct diff_storage *diff_storage, dev_t dev_id,
 			  sector_t sector, sector_t count)
 {
 	bool ret = false;
 	struct diff_storage_range *rg;
 
 	spin_lock(&diff_storage->ranges_lock);
-	list_for_each_entry(rg, &diff_storage->storage_ranges_list, link) {
+	list_for_each_entry(rg, &diff_storage->occupied_ranges_list, link) {
 		if (rg->dev_id != dev_id)
 			continue;
 

@@ -650,7 +650,7 @@ bool diff_area_submit_chunk(struct diff_area *diff_area, struct bio *bio)
 				diff_area_chunk_offset(diff_area,
 						       bio->bi_iter.bi_sector);
 
-			if (unlikely(diff_storage_is_used(
+			if (unlikely(diff_storage_is_occupied(
 					diff_area->diff_storage,
 					diff_area->orig_bdev->bd_dev,
 					bio->bi_iter.bi_sector,
