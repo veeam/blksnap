@@ -84,7 +84,9 @@ struct diff_storage {
 	struct xarray diff_storage_bdev_map;
 	spinlock_t ranges_lock;
 	struct list_head free_ranges_list;
+	spinlock_t occupied_lock;
 	struct list_head occupied_ranges_list;
+	atomic_t occupied_count;
 #endif
 };
 

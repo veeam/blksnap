@@ -5,6 +5,7 @@
 #include <linux/slab.h>
 #include <linux/sched/mm.h>
 #include <linux/list.h>
+#include <linux/rculist.h>
 #include <linux/spinlock.h>
 #include <linux/file.h>
 #include <linux/blkdev.h>
@@ -174,7 +175,9 @@ struct diff_storage *diff_storage_new(void)
 	xa_init(&diff_storage->diff_storage_bdev_map);
 	spin_lock_init(&diff_storage->ranges_lock);
 	INIT_LIST_HEAD(&diff_storage->free_ranges_list);
+	spin_lock_init(&diff_storage->occupied_lock);
 	INIT_LIST_HEAD(&diff_storage->occupied_ranges_list);
+	atomic_set(&diff_storage->occupied_count, 0);
 #endif
 	return diff_storage;
 }
@@ -457,6 +460,27 @@ int diff_storage_add_bdev(struct diff_storage *diff_storage,
 			bdev_holder, GFP_KERNEL);
 }
 
+static bool occupied_ranges_extend(struct diff_storage *diff_storage,
+				   dev_t dev_id, struct blksnap_sectors range)
+{
+	bool ret = false;
+	struct diff_storage_range *rg;
+
+	spin_lock(&diff_storage->occupied_lock);
+	list_for_each_entry(rg, &diff_storage->occupied_ranges_list, link) {
+		if ((rg->dev_id != dev_id) ||
+		    ((rg->ofs + rg->cnt) != range.offset))
+			continue;
+
+		WRITE_ONCE(rg->cnt, rg->cnt + range.count);
+		ret = true;
+		break;
+	}
+	spin_unlock(&diff_storage->occupied_lock);
+
+	return ret;
+}
+
 int diff_storage_add_range(struct diff_storage *diff_storage,
 			   dev_t dev_id,
 			   struct blksnap_sectors range,
@@ -472,17 +496,20 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 
 
 	if (is_taken) {
-		occupied_rg = ms_kzalloc(sizeof(struct diff_storage_range),
-					GFP_KERNEL);
-		if (!occupied_rg) {
-			ms_kfree(rg);
-			return -ENOMEM;
-		}
+		if (!occupied_ranges_extend(diff_storage, dev_id, range))
+		{
+			occupied_rg = ms_kzalloc(sizeof(struct diff_storage_range),
+						GFP_KERNEL);
+			if (!occupied_rg) {
+				ms_kfree(rg);
+				return -ENOMEM;
+			}
 
-		INIT_LIST_HEAD(&occupied_rg->link);
-		occupied_rg->dev_id = dev_id;
-		occupied_rg->ofs = range.offset;
-		occupied_rg->cnt = range.count;
+			INIT_LIST_HEAD(&occupied_rg->link);
+			occupied_rg->dev_id = dev_id;
+			occupied_rg->ofs = range.offset;
+			occupied_rg->cnt = range.count;
+		}
 	}
 
 	INIT_LIST_HEAD(&rg->link);
@@ -490,11 +517,16 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 	rg->ofs = range.offset;
 	rg->cnt = range.count;
 
+	if (occupied_rg) {
+		spin_lock(&diff_storage->occupied_lock);
+		list_add_tail_rcu(&occupied_rg->link,
+				  &diff_storage->occupied_ranges_list);
+		atomic_inc(&diff_storage->occupied_count);
+		spin_unlock(&diff_storage->occupied_lock);
+	}
+
 	spin_lock(&diff_storage->ranges_lock);
 	list_add_tail(&rg->link, &diff_storage->free_ranges_list);
-	if (is_taken)
-		list_add_tail(&occupied_rg->link,
-			      &diff_storage->occupied_ranges_list);
 	spin_unlock(&diff_storage->ranges_lock);
 
 	spin_lock(&diff_storage->lock);
@@ -556,18 +588,23 @@ bool diff_storage_is_occupied(struct diff_storage *diff_storage, dev_t dev_id,
 	bool ret = false;
 	struct diff_storage_range *rg;
 
-	spin_lock(&diff_storage->ranges_lock);
-	list_for_each_entry(rg, &diff_storage->occupied_ranges_list, link) {
+	if (!atomic_read(&diff_storage->occupied_count))
+		return false;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(rg, &diff_storage->occupied_ranges_list, link) {
+		sector_t rg_cnt = READ_ONCE(rg->cnt);
+
 		if (rg->dev_id != dev_id)
 			continue;
 
-		if ((sector < (rg->ofs + rg->cnt)) &&
+		if ((sector < (rg->ofs + rg_cnt)) &&
 		    ((sector + count) > rg->ofs)) {
 			ret = true;
 			break;
 		}
 	}
-	spin_unlock(&diff_storage->ranges_lock);
+	rcu_read_unlock();
 
 	return ret;
 }
