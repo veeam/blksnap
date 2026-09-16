@@ -152,3 +152,6 @@ ccflags-y += $(shell test -f $(srctree)/include/linux/fs.h  &&		\
 ccflags-y += $(shell test -f $(srctree)/include/linux/fs_struct.h &&		\
 	grep -qw "scoped_with_init_fs" $(srctree)/include/linux/fs_struct.h &&	\
 		echo -D HAVE_SCOPED_WITH_INIT_FS)
+ccflags-y += $(shell test -f $(srctree)/include/linux/bvec.h &&			\
+	grep -qw "bi_bvec_done" $(srctree)/include/linux/bvec.h &&		\
+		echo -D HAVE_BI_BVEC_DONE)
