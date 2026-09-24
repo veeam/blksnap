@@ -481,6 +481,23 @@ static bool occupied_ranges_extend(struct diff_storage *diff_storage,
 	return ret;
 }
 
+static bool free_ranges_extend(struct diff_storage *diff_storage,
+			       dev_t dev_id, struct blksnap_sectors range)
+{
+	struct diff_storage_range *rg;
+
+	if (list_empty(&diff_storage->free_ranges_list))
+		return false;
+
+	rg = list_last_entry(&diff_storage->free_ranges_list,
+			     struct diff_storage_range, link);
+	if ((rg->dev_id != dev_id) || ((rg->ofs + rg->cnt) != range.offset))
+		return false;
+
+	rg->cnt += range.count;
+	return true;
+}
+
 int diff_storage_add_range(struct diff_storage *diff_storage,
 			   dev_t dev_id,
 			   struct blksnap_sectors range,
@@ -526,8 +543,14 @@ int diff_storage_add_range(struct diff_storage *diff_storage,
 	}
 
 	spin_lock(&diff_storage->ranges_lock);
-	list_add_tail(&rg->link, &diff_storage->free_ranges_list);
+	if (!free_ranges_extend(diff_storage, dev_id, range)) {
+		list_add_tail(&rg->link, &diff_storage->free_ranges_list);
+		rg = NULL;
+	}
 	spin_unlock(&diff_storage->ranges_lock);
+
+	if (rg)
+		ms_kfree(rg);
 
 	spin_lock(&diff_storage->lock);
 	diff_storage->capacity += range.count;
@@ -550,6 +573,9 @@ int diff_storage_get_range(struct diff_storage *diff_storage, sector_t count,
 	dev_t dev_id = 0;
 	bdev_holder_t *diff_storage_bdev;
 	struct diff_storage_range *rg = NULL;
+	sector_t dropped = 0;
+
+	lockdep_assert_held(&diff_storage->lock);
 
 	spin_lock(&diff_storage->ranges_lock);
 	while (!list_empty(&diff_storage->free_ranges_list)) {
@@ -564,10 +590,23 @@ int diff_storage_get_range(struct diff_storage *diff_storage, sector_t count,
 			break;
 		}
 
+		if (rg->cnt) {
+			pr_warn_ratelimited("The range %llu:%llu of the difference storage on the device [%d:%d] cannot hold a chunk of %llu sectors and is dropped\n",
+					    rg->ofs, rg->cnt,
+					    MAJOR(rg->dev_id), MINOR(rg->dev_id),
+					    count);
+			dropped += rg->cnt;
+		}
 		list_del(&rg->link);
 		ms_kfree(rg);
 	}
 	spin_unlock(&diff_storage->ranges_lock);
+
+	if (dropped) {
+		diff_storage->capacity -= dropped;
+		diff_storage->requested -= min(dropped,
+			diff_storage->requested - diff_storage->filled);
+	}
 
 	if (dev_id == 0)
 		return -ENOSPC;
