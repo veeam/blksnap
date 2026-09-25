@@ -5,8 +5,8 @@
 
 if [ -z $1 ]
 then
-	echo "Should be specified empty test block device."
-	exit 255
+	echo "Should be specified empty test block device. The test is skipped."
+	return 0 2>/dev/null || exit 0
 else
 	DEVICE=$1
 fi

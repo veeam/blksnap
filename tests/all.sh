@@ -5,7 +5,7 @@
 echo "Execute all tests"
 echo "***"
 
-for SCRIPT in $(ls ????-*.sh)
+for SCRIPT in $(ls [0-9][0-9][0-9][0-9]-*.sh)
 do
 	. ${SCRIPT}
 done

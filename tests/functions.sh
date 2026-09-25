@@ -43,6 +43,7 @@ zram_device_attach()
 {
 	local INX=$(cat /sys/class/zram-control/hot_add)
 
+	udevadm settle
 	echo "/dev/zram${INX}"
 }
 
