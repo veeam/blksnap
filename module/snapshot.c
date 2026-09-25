@@ -242,6 +242,7 @@ int snapshot_add_device(const uuid_t *id, struct tracker *tracker)
 	if (tracker->dev_id == snapshot->diff_storage->dev_id) {
 		pr_err("The block device %d:%d is already being used as difference storage\n",
 			MAJOR(tracker->dev_id), MINOR(tracker->dev_id));
+		ret = -EBUSY;
 		goto out_up;
 	}
 	if (!list_empty(&snapshot->trackers)) {
