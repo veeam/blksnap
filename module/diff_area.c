@@ -11,6 +11,7 @@
 #else
 #include <uapi/linux/blksnap.h>
 #endif
+#include "cbt_map.h"
 #include "chunk.h"
 #include "diff_buffer.h"
 #include "diff_storage.h"
@@ -59,14 +60,6 @@ static inline sector_t last_chunk_size(sector_t sector_count, sector_t capacity)
 	return sector_count;
 }
 
-static inline unsigned long long count_by_shift(sector_t capacity,
-						unsigned long long shift)
-{
-	unsigned long long shift_sector = (shift - SECTOR_SHIFT);
-
-	return round_up(capacity, (1ull << shift_sector)) >> shift_sector;
-}
-
 static inline struct chunk *chunk_alloc(struct diff_area *diff_area,
 					unsigned long number)
 {
@@ -103,50 +96,6 @@ static inline void chunk_free(struct diff_area *diff_area, struct chunk *chunk)
 		diff_buffer_release(diff_area, chunk->diff_buffer);
 	up(&chunk->lock);
 	ms_kfree(chunk);
-}
-
-static void diff_area_calculate_chunk_size(struct diff_area *diff_area)
-{
-	unsigned long shift = PAGE_SHIFT;
-	sector_t capacity;
-	sector_t min_io_sect;
-
-	min_io_sect = (sector_t)(bdev_io_min(diff_area->orig_bdev) >>
-								SECTOR_SHIFT);
-	capacity = bdev_nr_sectors(diff_area->orig_bdev);
-	pr_debug("Minimal IO block %llu sectors\n", min_io_sect);
-	pr_debug("Device capacity %llu sectors\n", capacity);
-
-	while ((1ul << (shift - SECTOR_SHIFT)) < min_io_sect)
-		shift++;
-
-	if (shift >= get_chunk_maximum_shift()) {
-		pr_info("The maximum allowable chunk size [%lu] has been reached.\n",
-			1ul << shift);
-		goto out;
-	}
-
-	if (shift < get_chunk_minimum_shift())
-		shift = get_chunk_minimum_shift();
-
-	while (count_by_shift(capacity, shift) > get_chunk_maximum_count()) {
-		if (shift >= get_chunk_maximum_shift()) {
-			shift = get_chunk_maximum_shift();
-			pr_info("The maximum allowable chunk size [%lu] has been reached.\n",
-				1ul << shift);
-			goto out;
-		}
-		shift++;
-	}
-out:
-	diff_area->chunk_shift = shift;
-	diff_area->chunk_count = (unsigned long)DIV_ROUND_UP_ULL(capacity,
-					(1ul << (shift - SECTOR_SHIFT)));
-
-	pr_debug("The optimal chunk size was calculated as %llu bytes for device [%d:%d]\n",
-		 (1ull << diff_area->chunk_shift),
-		 MAJOR(diff_area->orig_bdev->bd_dev),
-		 MINOR(diff_area->orig_bdev->bd_dev));
 }
 
 void diff_area_free(struct kref *kref)
@@ -330,7 +279,8 @@ static void diff_area_image_io_work(struct work_struct *work)
 }
 
 struct diff_area *diff_area_new(struct tracker *tracker,
-				struct diff_storage *diff_storage)
+				struct diff_storage *diff_storage,
+				unsigned long chunk_shift)
 {
 	int ret;
 	struct diff_area *diff_area = NULL;
@@ -353,7 +303,9 @@ struct diff_area *diff_area_new(struct tracker *tracker,
 #endif
 	diff_area->diff_storage = diff_storage_get(diff_storage);
 
-	diff_area_calculate_chunk_size(diff_area);
+	diff_area->chunk_shift = chunk_shift;
+	diff_area->chunk_count = (unsigned long)count_by_shift(
+		bdev_nr_sectors(diff_area->orig_bdev), diff_area->chunk_shift);
 
 	xa_init(&diff_area->chunk_map);
 

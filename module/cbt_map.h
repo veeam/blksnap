@@ -87,4 +87,12 @@ int cbt_map_set(struct cbt_map *cbt_map, sector_t sector_start,
 int cbt_map_set_both(struct cbt_map *cbt_map, sector_t sector_start,
 		     sector_t sector_cnt);
 
+static inline unsigned long long count_by_shift(sector_t capacity,
+						unsigned long long shift)
+{
+	unsigned long long shift_sector = (shift - SECTOR_SHIFT);
+
+	return round_up(capacity, (1ull << shift_sector)) >> shift_sector;
+}
+
 #endif /* __BLKSNAP_CBT_MAP_H */

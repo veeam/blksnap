@@ -461,6 +461,30 @@ static int ioctl_snapshot_append_storage(
 	kfree(devpath);
 	return ret;
 }
+
+static int ioctl_snapshot_chunk_size(
+	struct blksnap_snapshot_chunk_size __user *uarg)
+{
+	int ret;
+	unsigned long chunk_shift;
+	struct blksnap_snapshot_chunk_size karg;
+
+	if (copy_from_user(&karg, (void *)uarg, sizeof(karg))) {
+		pr_err("Unable to get the chunk size: invalid user buffer\n");
+		return -ENODATA;
+	}
+
+	ret = snapshot_get_chunk_shift((uuid_t *)karg.id.b, &chunk_shift);
+	if (ret)
+		return ret;
+
+	karg.chunk_size = (__u32)(1ul << chunk_shift);
+	if (copy_to_user(uarg, &karg, sizeof(karg))) {
+		pr_err("Unable to get the chunk size: invalid user buffer\n");
+		return -ENODATA;
+	}
+	return 0;
+}
 #endif /* BLKSNAP_MODIFICATION */
 
 static long blksnap_ctrl_unlocked_ioctl(struct file *filp, unsigned int cmd,
@@ -488,6 +512,8 @@ static long blksnap_ctrl_unlocked_ioctl(struct file *filp, unsigned int cmd,
 		return ioctl_setlog(argp);
 	case IOCTL_BLKSNAP_SNAPSHOT_APPEND_STORAGE:
 		return ioctl_snapshot_append_storage(argp);
+	case IOCTL_BLKSNAP_SNAPSHOT_CHUNK_SIZE:
+		return ioctl_snapshot_chunk_size(argp);
 #endif
 	default:
 		return -ENOTTY;

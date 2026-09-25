@@ -178,6 +178,7 @@ enum blksnap_ioctl {
 	BLKSNAP_IOCTL_MOD = 32,
 	BLKSNAP_IOCTL_SETLOG,
 	BLKSNAP_IOCTL_SNAPSHOT_APPEND_STORAGE,
+	BLKSNAP_IOCTL_SNAPSHOT_CHUNK_SIZE,
 #endif
 };
 
@@ -506,6 +507,37 @@ struct blksnap_snapshot_append_storage {
 #define IOCTL_BLKSNAP_SNAPSHOT_APPEND_STORAGE                                   \
     _IOW(BLKSNAP, BLKSNAP_IOCTL_SNAPSHOT_APPEND_STORAGE,                        \
     struct blksnap_snapshot_append_storage)
+
+/**
+ * struct blksnap_snapshot_chunk_size - Argument for the
+ *	&IOCTL_BLKSNAP_SNAPSHOT_CHUNK_SIZE control.
+ *
+ * @id:
+ *	Snapshot ID.
+ * @chunk_size:
+ *	The size of the chunk in bytes, the output.
+ */
+struct blksnap_snapshot_chunk_size {
+	struct blksnap_uuid id;
+	__u32 chunk_size;
+};
+
+/**
+ * define IOCTL_BLKSNAP_SNAPSHOT_CHUNK_SIZE - Get the chunk size of the snapshot.
+ *
+ * The difference areas of all the devices of the snapshot copy the data in
+ * chunks of the same size, since they share the difference storage. The size
+ * is the largest of the sizes calculated for the devices, so it is final when
+ * all the devices have been added to the snapshot. A range of the difference
+ * storage that cannot hold a whole chunk is not used, so the ranges appended
+ * by &IOCTL_BLKSNAP_SNAPSHOT_APPEND_STORAGE should be multiples of this size.
+ *
+ * Return: 0 if succeeded, -ENODEV if no device has been added to the snapshot,
+ * negative errno otherwise.
+ */
+#define IOCTL_BLKSNAP_SNAPSHOT_CHUNK_SIZE					\
+	_IOWR(BLKSNAP, BLKSNAP_IOCTL_SNAPSHOT_CHUNK_SIZE,			\
+	      struct blksnap_snapshot_chunk_size)
 #endif /* BLKSNAP_MODIFICATION */
 
 #endif /* _UAPI_LINUX_VEEAMBLKSNAP_H */

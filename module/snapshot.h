@@ -32,6 +32,13 @@ struct diff_storage;
  *	A pointer to the difference storage of this snapshot.
  * @trackers:
  *	List of block device trackers.
+ * @chunk_shift:
+ *	Power of 2 used to specify the chunk size of the difference areas of
+ *	all the devices of the snapshot. The difference storage is shared by
+ *	them, so the chunks have the same size and any range of the difference
+ *	storage that can hold one chunk can hold a chunk of any device. It is
+ *	the largest of the sizes calculated for the devices and grows while
+ *	the devices are added.
  *
  * A snapshot corresponds to a single backup session and provides snapshot
  * images for multiple block devices. Several backup sessions can be performed
@@ -49,6 +56,7 @@ struct snapshot {
 	bool is_taken;
 	struct diff_storage *diff_storage;
 	struct list_head trackers;
+	unsigned long chunk_shift;
 };
 
 void __exit snapshot_done(void);
@@ -65,5 +73,6 @@ struct event *snapshot_wait_event(const uuid_t *id, unsigned long timeout_ms);
 #ifdef BLKSNAP_MODIFICATION
 int snapshot_append_storage(const uuid_t *id, const char *devpath, size_t count,
 			    struct blksnap_sectors* __user ranges);
+int snapshot_get_chunk_shift(const uuid_t *id, unsigned long *pchunk_shift);
 #endif
 #endif /* __BLKSNAP_SNAPSHOT_H */

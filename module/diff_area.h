@@ -153,7 +153,8 @@ struct diff_area {
 };
 
 struct diff_area *diff_area_new(struct tracker *tracker,
-				struct diff_storage *diff_storage);
+				struct diff_storage *diff_storage,
+				unsigned long chunk_shift);
 void diff_area_free(struct kref *kref);
 static inline struct diff_area *diff_area_get(struct diff_area *diff_area)
 {

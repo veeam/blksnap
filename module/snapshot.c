@@ -17,6 +17,7 @@
 #include "diff_area.h"
 #include "snapimage.h"
 #include "cbt_map.h"
+#include "params.h"
 #ifdef BLKSNAP_FILELOG
 #include "log.h"
 #endif
@@ -156,9 +157,48 @@ out:
 	return snapshot;
 }
 
+static unsigned long calculate_chunk_shift(struct block_device *bdev)
+{
+	unsigned long shift = PAGE_SHIFT;
+	sector_t capacity;
+	sector_t min_io_sect;
+
+	min_io_sect = (sector_t)(bdev_io_min(bdev) >> SECTOR_SHIFT);
+	capacity = bdev_nr_sectors(bdev);
+	pr_debug("Minimal IO block %llu sectors\n", min_io_sect);
+	pr_debug("Device capacity %llu sectors\n", capacity);
+
+	while ((1ul << (shift - SECTOR_SHIFT)) < min_io_sect)
+		shift++;
+
+	if (shift >= get_chunk_maximum_shift()) {
+		pr_info("The maximum allowable chunk size [%lu] has been reached.\n",
+			1ul << shift);
+		goto out;
+	}
+
+	if (shift < get_chunk_minimum_shift())
+		shift = get_chunk_minimum_shift();
+
+	while (count_by_shift(capacity, shift) > get_chunk_maximum_count()) {
+		if (shift >= get_chunk_maximum_shift()) {
+			shift = get_chunk_maximum_shift();
+			pr_info("The maximum allowable chunk size [%lu] has been reached.\n",
+				1ul << shift);
+			goto out;
+		}
+		shift++;
+	}
+out:
+	pr_debug("The optimal chunk size was calculated as %llu bytes for device [%d:%d]\n",
+		 (1ull << shift), MAJOR(bdev->bd_dev), MINOR(bdev->bd_dev));
+	return shift;
+}
+
 int snapshot_add_device(const uuid_t *id, struct tracker *tracker)
 {
 	int ret = 0;
+	unsigned long chunk_shift;
 	struct snapshot *snapshot = NULL;
 
 #if !defined(BLKSNAP_STANDALONE)
@@ -179,6 +219,20 @@ int snapshot_add_device(const uuid_t *id, struct tracker *tracker)
 	} else
 		pr_debug("Inline encryption not found\n");
 #endif
+#endif
+#ifdef BLKSNAP_STANDALONE
+	{
+		bdev_holder_t *bdev_holder;
+		struct block_device *bdev;
+
+		ret = bdev_open(tracker->orig_bdevpath, &bdev_holder, &bdev);
+		if (ret)
+			return ret;
+		chunk_shift = calculate_chunk_shift(bdev);
+		bdev_close(bdev_holder);
+	}
+#else
+	chunk_shift = calculate_chunk_shift(tracker->orig_bdev);
 #endif
 	snapshot = snapshot_get_by_id(id);
 	if (!snapshot)
@@ -204,6 +258,8 @@ int snapshot_add_device(const uuid_t *id, struct tracker *tracker)
 	if (list_empty(&tracker->link)) {
 		tracker_get(tracker);
 		list_add_tail(&tracker->link, &snapshot->trackers);
+		if (snapshot->chunk_shift < chunk_shift)
+			snapshot->chunk_shift = chunk_shift;
 	} else
 		ret = -EBUSY;
 out_up:
@@ -258,7 +314,8 @@ static int snapshot_take_trackers(struct snapshot *snapshot)
 
 	list_for_each_entry(tracker, &snapshot->trackers, link) {
 		struct diff_area *diff_area =
-			diff_area_new(tracker, snapshot->diff_storage);
+			diff_area_new(tracker, snapshot->diff_storage,
+				      snapshot->chunk_shift);
 
 		if (IS_ERR(diff_area)) {
 			ret = PTR_ERR(diff_area);
@@ -572,6 +629,26 @@ out_snapshot_put:
 out_bdev_release:
 	if (bdev_holder)
 		bdev_close(bdev_holder);
+	return ret;
+}
+
+int snapshot_get_chunk_shift(const uuid_t *id, unsigned long *pchunk_shift)
+{
+	int ret = 0;
+	struct snapshot *snapshot;
+
+	snapshot = snapshot_get_by_id(id);
+	if (!snapshot)
+		return -ESRCH;
+
+	down_read(&snapshot->rw_lock);
+	if (list_empty(&snapshot->trackers))
+		ret = -ENODEV;
+	else
+		*pchunk_shift = snapshot->chunk_shift;
+	up_read(&snapshot->rw_lock);
+
+	snapshot_put(snapshot);
 	return ret;
 }
 #endif

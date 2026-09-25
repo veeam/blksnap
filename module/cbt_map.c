@@ -19,14 +19,6 @@
 #include "memstat.h"
 #endif
 
-static inline unsigned long long count_by_shift(sector_t capacity,
-						unsigned long long shift)
-{
-	sector_t blk_size = 1ull << (shift - SECTOR_SHIFT);
-
-	return round_up(capacity, blk_size) / blk_size;
-}
-
 static void cbt_map_calculate_block_size(struct cbt_map *cbt_map)
 {
 	unsigned long long count;
