@@ -12,9 +12,15 @@ trim_trailing_whitespace = true
 
 [module/**.{c,h}]
 indent_style = tab
+indent_size = 8
+tab_width = 8
+end_of_line = lf
 charset = utf-8
 trim_trailing_whitespace = true
 insert_final_newline = true
 
 [Makefile]
 indent_style = tab
+
+[{*.{sh,bash},pkg/deb/*/{postinst,postrm}}]
+end_of_line = lf
