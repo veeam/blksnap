@@ -122,6 +122,13 @@ void diff_area_free(struct kref *kref)
 	pr_debug("%llu MiB was read from image\n", atomic64_read(&diff_area->stat_image_read) >> (20 - SECTOR_SHIFT));
 	pr_debug("%llu MiB was written to image\n", atomic64_read(&diff_area->stat_image_written) >> (20 - SECTOR_SHIFT));
 #endif
+#if defined(BLKSNAP_MODIFICATION) && !defined(BLKSNAP_FAIL_OCCUPIED_READ)
+	if (atomic64_read(&diff_area->stat_occupied_read))
+		pr_warn("%llu MiB occupied by the difference storage was read from image of device [%d:%d]\n",
+			atomic64_read(&diff_area->stat_occupied_read) >> (20 - SECTOR_SHIFT),
+			MAJOR(diff_area->orig_bdev->bd_dev),
+			MINOR(diff_area->orig_bdev->bd_dev));
+#endif
 #ifdef BLKSNAP_HISTOGRAM
 	pr_debug("Image IO units statistic:\n");
 	log_histogram_show(&diff_area->image_hg);
@@ -335,6 +342,9 @@ struct diff_area *diff_area_new(struct tracker *tracker,
 	atomic64_set(&diff_area->stat_copied, 0);
 	atomic64_set(&diff_area->stat_processed, 0);
 	atomic64_set(&diff_area->stat_image_written, 0);
+#endif
+#if defined(BLKSNAP_MODIFICATION) && !defined(BLKSNAP_FAIL_OCCUPIED_READ)
+	atomic64_set(&diff_area->stat_occupied_read, 0);
 #endif
 #ifdef BLKSNAP_HISTOGRAM
 	log_histogram_init(&diff_area->image_hg, 4096);
@@ -608,10 +618,16 @@ bool diff_area_submit_chunk(struct diff_area *diff_area, struct bio *bio)
 					bio->bi_iter.bi_sector,
 					min_t(sector_t, bio_sectors(bio),
 					      limit)))) {
+#ifdef BLKSNAP_FAIL_OCCUPIED_READ
 				pr_err("Sector %llu is occupied by the difference storage\n",
 				       bio->bi_iter.bi_sector);
 				diff_area_set_corrupted(diff_area, -EIO);
 				return false;
+#else
+				atomic64_add(min_t(sector_t, bio_sectors(bio),
+						   limit),
+					     &diff_area->stat_occupied_read);
+#endif
 			}
 #endif
 			/*

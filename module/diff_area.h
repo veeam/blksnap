@@ -146,6 +146,9 @@ struct diff_area {
 	atomic64_t stat_image_read;
 	atomic64_t stat_image_written;
 #endif
+#if defined(BLKSNAP_MODIFICATION) && !defined(BLKSNAP_FAIL_OCCUPIED_READ)
+	atomic64_t stat_occupied_read;
+#endif
 #ifdef BLKSNAP_HISTOGRAM
 	struct log_histogram image_hg;
 	struct log_histogram cow_hg;

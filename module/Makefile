@@ -9,6 +9,7 @@ ccflags-y += -D BLKSNAP_MODIFICATION
 ccflags-y += -D BLKSNAP_MEMSTAT
 ccflags-y += -D BLKSNAP_FILELOG
 ccflags-y += -D BLKSNAP_HISTOGRAM
+# ccflags-y += -D BLKSNAP_FAIL_OCCUPIED_READ
 
 include ${M}/Makefile-config
 include ${M}/Makefile-bdevfilter
